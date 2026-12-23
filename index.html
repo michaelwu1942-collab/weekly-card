@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="周卡">
+<meta name="robots" content="noindex">
+<title>周卡</title>
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--ink:#1b1b1b;--mute:#6d6d6d;--line:#dcdcd8;--on:#0a6b4f;--warn:#b3401f}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--card:#1e1e1e;--ink:#f0f0f0;--mute:#a0a0a0;--line:#383838;--on:#2fa37d;--warn:#ff8a65}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,"PingFang SC",sans-serif;padding:env(safe-area-inset-top) 0 calc(40px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;background:var(--bg);padding:10px 12px 8px;border-bottom:1px solid var(--line);z-index:2}
+h1{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:500}
+main{padding:12px;max-width:560px;margin:auto}
+button,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;min-height:44px}
+button{padding:0 12px;touch-action:manipulation}
+button.on{background:var(--on);border-color:var(--on);color:#fff}
+#tabs{display:flex;gap:5px}
+#tabs button{flex:1 1 0;min-width:0;padding:4px 0;font-size:14px;line-height:1.3;white-space:pre-line}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+.name{font-weight:600;font-size:18px}
+.note{color:var(--mute);font-size:14px;margin:2px 0 8px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.kg{width:84px;text-align:center;font-weight:600}
+.sets button{flex:1;min-width:0;height:52px;font-size:20px;font-weight:600;padding:0}
+.sets button.cur{outline:3px solid var(--on)}
+.pad{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:8px}
+.pad button{padding:0;font-size:18px}
+.pad p{grid-column:1/-1;margin:0;color:var(--mute);font-size:14px}
+textarea,input.full{width:100%;padding:10px}
+.warn{color:var(--warn);font-size:14px;margin-top:6px}
+.big{width:100%;height:52px;font-weight:600}
+details{margin-bottom:12px}summary{padding:10px 0;color:var(--mute)}
+</style>
+</head>
+<body>
+<header><h1 id="title">周卡</h1><div id="tabs"></div></header>
+<main id="main"></main>
+<script>
+const $=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);k.flat().forEach(x=>x!=null&&e.append(x));return e};
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let plan=get('plan',null), data=plan?get('log:'+plan.id,{}):{}, tab=null, cur={};
+const save=()=>put('log:'+plan.id,data);
+const today=()=>{const d=new Date();return (d.getMonth()+1)+'/'+d.getDate()};
+const day=i=>data['d'+i]??={};
+const week=()=>data.week??={};
+const touch=i=>{day(i).date??=today()};
+const num=s=>{const n=parseFloat(String(s).replace(',','.'));return isNaN(n)?null:n};
+
+const asks=()=>plan.ask||[];
+
+function choices(obj,key,opts,after){
+  return $('div',{className:'row'},opts.map(o=>$('button',{textContent:o,className:obj[key]===o?'on':'',onclick(){obj[key]=obj[key]===o?undefined:o;after?.();save();render()}})));
+}
+function field(obj,key,label,lo,hi){
+  const w=$('div',{className:'warn'});
+  const chk=()=>{const n=num(obj[key]);w.textContent=obj[key]&&(n===null||n<lo||n>hi)?`${obj[key]} 不像${label}，看一眼是不是写错`:''};
+  const inp=$('input',{className:'full',inputMode:'decimal',value:obj[key]??'',placeholder:label,oninput(){obj[key]=this.value.trim();save();chk()}});
+  chk();return $('div',{style:'margin-top:8px'},$('div',{className:'note',textContent:label}),inp,w);
+}
+function exercise(i,x,n){
+  const d=day(i); d.ex??={}; const r=d.ex[n]??={kg:x.kg,s:[],at:null};
+  const k=i+'-'+n, slots=x.sets+1;
+  const val=j=>j<x.sets?r.s[j]:r.at;
+  const set=(j,v)=>{touch(i);j<x.sets?r.s[j]=v:r.at=v;
+    let nx=null;for(let q=0;q<slots;q++)if(val(q)==null){nx=q;break}
+    cur={k,j:nx};save();render()};
+  const kg=$('input',{className:'kg',inputMode:'decimal',value:r.kg,onchange(){const v=num(this.value);if(v!==null)r.kg=v;save();render()}});
+  const step=s=>$('button',{textContent:s<0?'−':'+',ariaLabel:s<0?'减重量':'加重量',onclick(){r.kg=Math.round((r.kg+s)*10)/10;save();render()}});
+  const boxes=$('div',{className:'row sets'},Array.from({length:slots},(_,j)=>$('button',{
+    textContent:val(j)==null?(j<x.sets?'·':'@'):(j<x.sets?val(j):'@'+val(j)),
+    className:cur.k===k&&cur.j===j?'cur':'',onclick(){cur={k,j};render()}})));
+  const card=$('div',{className:'card'},$('div',{className:'name',textContent:x.name}),
+    $('div',{className:'note',textContent:`目标 ${x.reps} 次 × ${x.sets} 组${x.note?'。'+x.note:''}`}),
+    $('div',{className:'row'},step(-x.step),kg,step(x.step),$('span',{textContent:x.unit||'kg'})),boxes);
+  if(cur.k===k&&cur.j!=null){
+    const at=cur.j===x.sets, hi=Math.max(...x.reps.match(/\d+/g).map(Number));
+    const nums=at?[0,1,2,3,4,5]:Array.from({length:12},(_,q)=>hi-9+q).filter(q=>q>=0);
+    card.append($('div',{className:'pad'},$('p',{textContent:at?'最后一组还能再做几次':`第 ${cur.j+1} 组做了几次`}),
+      nums.map(v=>$('button',{textContent:v,onclick(){set(cur.j,v)}}))));
+  }
+  return card;
+}
+function dayView(i){
+  const p=plan.days[i], d=day(i), out=[];
+  out.push($('div',{className:'note',textContent:`计划 ${p.w} ${p.date}`+(d.date?`，实际 ${d.date}`:'')}));
+  if(p.tip)out.push($('div',{className:'card',textContent:p.tip}));
+  if(p.type==='力量'){
+    p.ex.forEach((x,n)=>out.push(exercise(i,x,n)));
+    out.push($('div',{className:'card'},$('div',{className:'name',textContent:'疼不疼'}),choices(d,'pain',['无','有']),
+      d.pain==='有'?$('input',{className:'full',style:'margin-top:8px',placeholder:'哪个动作、哪里疼',value:d.painText??'',oninput(){d.painText=this.value;save()}}):null,
+      $('div',{className:'row'},$('button',{textContent:'在别的馆练的',className:d.other?'on':'',onclick(){d.other=!d.other;save();render()}}))));
+  }else{
+    out.push($('div',{className:'card'},$('div',{className:'name',textContent:p.name}),
+      choices(d,'min',['20','30','40','50'],()=>touch(i)),
+      $('input',{className:'full',style:'margin-top:8px',inputMode:'numeric',placeholder:'其他分钟数',value:d.min??'',oninput(){touch(i);d.min=this.value.trim();save()}})));
+  }
+  if(d.date)out.push($('input',{className:'full',value:d.date,ariaLabel:'实际日期',onchange(){d.date=this.value.trim();save();render()}}));
+  return out;
+}
+function missing(){
+  const m=[],w=week();
+  plan.days.forEach((p,i)=>{const d=day(i),t=`${p.w} ${p.name}`;
+    if(p.type!=='力量'){if(!d.min)m.push(t+'：分钟');return}
+    if(!d.date){m.push(t+'：整堂没记');return}
+    p.ex.forEach((x,n)=>{const r=d.ex?.[n];const c=r?r.s.filter(v=>v!=null).length:0;
+      if(c<x.sets)m.push(`${t}：${x.name} 缺 ${x.sets-c} 组`);else if(r.at==null)m.push(`${t}：${x.name} 缺 @`)});
+    if(!d.pain)m.push(t+'：疼不疼')});
+  plan.weigh.forEach(k=>w['kg'+k]||m.push('体重 '+k));
+  if(!w.waist)m.push('腰围');
+  asks().forEach(([k,l])=>w[k]||m.push(l));
+  return m;
+}
+function text(){
+  const w=week(),L=[plan.title,''];
+  plan.days.forEach((p,i)=>{const d=day(i);
+    L.push(`${p.w} ${p.date} ${p.name}`+(d.date?`（实际 ${d.date}）`:'（没记）')+(d.other?'（别的馆）':''));
+    if(p.type==='力量'){p.ex.forEach((x,n)=>{const r=d.ex?.[n];const s=r?Array.from({length:x.sets},(_,j)=>r.s[j]??'空'):[];
+      L.push(`${x.name}: `+(r&&r.s.some(v=>v!=null)?`${r.kg}${x.unit||'kg'} ${s.join('/')} @${r.at??'空'}`:'没做/没记'))});
+      L.push('疼: '+(d.pain||'空')+(d.painText?' '+d.painText:''))}
+    else L.push((d.min||'空')+' 分钟');
+    L.push('')});
+  L.push('体重: '+plan.weigh.map(k=>`${k} ${w['kg'+k]||'空'}`).join(' / '),'腰围: '+(w.waist||'空'),'');
+  asks().forEach(([k,l])=>L.push(`${l}: ${w[k]||'空'}`));
+  L.push('其他: '+(w.more||'无'));
+  return L.join('\n');
+}
+async function copy(b){
+  const t=text();let ok=false;
+  try{await navigator.clipboard.writeText(t);ok=true}catch{
+    const a=$('textarea',{value:t});document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}
+  b.textContent=ok?'已复制，去贴给教练':'复制失败，长按下面的文字复制';
+}
+function weekView(){
+  const w=week(),out=[],m=missing();
+  out.push($('div',{className:'card'},$('div',{className:'name',textContent:'称重和腰围'}),
+    plan.weigh.map(k=>field(w,'kg'+k,'体重 '+k,...(plan.range?.kg||[30,200]))),field(w,'waist','腰围 cm',...(plan.range?.waist||[50,150]))));
+  out.push($('div',{className:'card'},asks().map(([k,l,o])=>$('div',{style:'margin-bottom:12px'},$('div',{textContent:l}),choices(w,k,o)))));
+  out.push($('textarea',{rows:3,placeholder:'其他',value:w.more??'',oninput(){w.more=this.value;save()}}));
+  out.push($('div',{className:'card',style:'margin-top:12px'},
+    $('div',{className:m.length?'warn':'',textContent:m.length?`还缺 ${m.length} 项：${m.join('；')}`:'都填齐了'}),
+    $('button',{className:'big on',style:'margin-top:10px',textContent:'复制给教练',onclick(){copy(this)}}),
+    $('details',{},$('summary',{textContent:'看要复制的文字'}),$('textarea',{rows:14,readOnly:true,value:text()}))));
+  out.push(importView());
+  return out;
+}
+function importView(){
+  const a=$('textarea',{rows:4,placeholder:'把教练给的新卡整段贴在这里'}),e=$('div',{className:'warn'});
+  return $('details',{open:!plan},$('summary',{textContent:'换新卡'}),a,$('button',{className:'big',textContent:'载入新卡',onclick(){
+    try{const p=JSON.parse(a.value);if(!p.id||!p.days?.length||!p.weigh)throw 0;
+      plan=p;put('plan',p);data=get('log:'+p.id,{});tab=null;cur={};render()}
+    catch{e.textContent='这段不是完整的新卡，重新整段复制一次'}}}),e);
+}
+function render(){
+  const y=scrollY,main=document.getElementById('main'),tabs=document.getElementById('tabs');
+  if(!plan){tabs.replaceChildren();main.replaceChildren(importView());return}
+  if(tab===null){const i=plan.days.findIndex(p=>p.date===today());tab=i<0?'w':i}
+  document.getElementById('title').textContent=plan.title;
+  tabs.replaceChildren(...[...plan.days.map((p,i)=>[i,p.w+'\n'+p.short]),['w','本周\n汇总']].map(([k,l])=>$('button',{textContent:l,className:tab===k?'on':'',onclick(){tab=k;cur={};render();scrollTo(0,0)}})));
+  main.replaceChildren(...(tab==='w'?weekView():dayView(tab)));
+  scrollTo(0,y);
+}
+render();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
